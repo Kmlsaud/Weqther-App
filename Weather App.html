@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Weather App (No Key Needed)</title>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --card-bg: #1e293b;
+            --accent: #38bdf8;
+            --text: #f8fafc;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+
+        .weather-card {
+            background: var(--card-bg);
+            padding: 2rem;
+            border-radius: 20px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+            width: 350px;
+            text-align: center;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        .search-box {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        input {
+            flex: 1;
+            padding: 10px;
+            border-radius: 8px;
+            border: none;
+            background: #334155;
+            color: white;
+            outline: none;
+        }
+
+        button {
+            padding: 10px;
+            background: var(--accent);
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        .status {
+            font-size: 0.8rem;
+            color: #94a3b8;
+            margin-bottom: 10px;
+        }
+
+        .temp {
+            font-size: 4rem;
+            font-weight: bold;
+            margin: 10px 0;
+            color: var(--accent);
+        }
+
+        .location {
+            font-size: 1.5rem;
+            margin-bottom: 5px;
+        }
+
+        .desc {
+            text-transform: capitalize;
+            color: #94a3b8;
+            margin-bottom: 20px;
+        }
+
+        .details {
+            display: flex;
+            justify-content: space-around;
+            border-top: 1px solid #334155;
+            padding-top: 20px;
+        }
+
+        .loader {
+            display: none;
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid var(--accent);
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+            margin: 10px auto;
+        }
+
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+    <div class="weather-card">
+        <div class="search-box">
+            <input type="text" id="cityInput" placeholder="Enter City (e.g. Tokyo)">
+            <button onclick="searchCity()">Search</button>
+        </div>
+
+        <div id="loader" class="loader"></div>
+        <div id="weatherContent">
+            <div class="status" id="status">Detecting your location...</div>
+            <div class="location" id="location">--</div>
+            <div class="temp" id="temp">--°C</div>
+            <div class="desc" id="description">--</div>
+            
+            <div class="details">
+                <div>
+                    <div id="wind">-- km/h</div>
+                    <small>Wind</small>
+                </div>
+                <div>
+                    <div id="humidity">--%</div>
+                    <small>Humidity</small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Use Open-Meteo API (No Key Required!)
+        const GEO_API = "https://geocoding-api.open-meteo.com/v1/search?name=";
+        const WEATHER_API = "https://api.open-meteo.com/v1/forecast";
+
+        // 1. Auto-load weather based on User Location
+        window.onload = function() {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(position => {
+                    getWeather(position.coords.latitude, position.coords.longitude, "Your Location");
+                }, () => {
+                    document.getElementById('status').innerText = "Search for a city above";
+                });
+            }
+        };
+
+        // 2. Search for a specific city
+        async function searchCity() {
+            const city = document.getElementById('cityInput').value;
+            if (!city) return;
+
+            showLoading(true);
+            try {
+                // First, convert City Name to Lat/Lon
+                const geoRes = await fetch(`${GEO_API}${city}&count=1&language=en&format=json`);
+                const geoData = await geoRes.json();
+
+                if (!geoData.results) {
+                    alert("City not found!");
+                    showLoading(false);
+                    return;
+                }
+
+                const { latitude, longitude, name, country } = geoData.results[0];
+                getWeather(latitude, longitude, `${name}, ${country}`);
+            } catch (err) {
+                alert("Error finding city.");
+                showLoading(false);
+            }
+        }
+
+        // 3. Fetch Weather Data
+        async function getWeather(lat, lon, label) {
+            showLoading(true);
+            try {
+                const response = await fetch(`${WEATHER_API}?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&timezone=auto`);
+                const data = await response.json();
+
+                // Update UI
+                document.getElementById('location').innerText = label;
+                document.getElementById('temp').innerText = Math.round(data.current.temperature_2m) + "°C";
+                document.getElementById('humidity').innerText = data.current.relative_humidity_2m + "%";
+                document.getElementById('wind').innerText = data.current.wind_speed_10m + " km/h";
+                document.getElementById('description').innerText = interpretWeatherCode(data.current.weather_code);
+                document.getElementById('status').innerText = "Live Data";
+                
+            } catch (err) {
+                alert("Error fetching weather.");
+            }
+            showLoading(false);
+        }
+
+        function showLoading(isLoading) {
+            document.getElementById('loader').style.display = isLoading ? "block" : "none";
+            document.getElementById('weatherContent').style.opacity = isLoading ? "0.3" : "1";
+        }
+
+        // Convert WMO Codes to Text (Open-Meteo standard)
+        function interpretWeatherCode(code) {
+            const mapping = {
+                0: "Clear Sky",
+                1: "Mainly Clear", 2: "Partly Cloudy", 3: "Overcast",
+                45: "Foggy", 48: "Rime Fog",
+                51: "Light Drizzle", 61: "Rainy",
+                71: "Snowy", 95: "Thunderstorm"
+            };
+            return mapping[code] || "Cloudy";
+        }
+    </script>
+</body>
+</html>
